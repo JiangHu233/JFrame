@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.w3c.dom.Document;
@@ -93,23 +92,14 @@ import org.xml.sax.InputSource;
  */
 public class TemplateParser {
 
-    private final DocumentBuilderFactory documentBuilderFactory;
+    private final DocumentBuilder documentBuilder;
 
     public TemplateParser() {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-            factory.setXIncludeAware(false);
-            factory.setExpandEntityReferences(false);
             factory.setNamespaceAware(false);
             factory.setIgnoringElementContentWhitespace(true);
-            // 预校验当前环境能正常创建解析器
-            factory.newDocumentBuilder();
-            this.documentBuilderFactory = factory;
+            this.documentBuilder = factory.newDocumentBuilder();
         } catch (Exception e) {
             throw new IllegalStateException("无法初始化 XML 解析器", e);
         }
@@ -124,7 +114,6 @@ public class TemplateParser {
      */
     public Template parseXml(String xml) {
         try {
-            DocumentBuilder documentBuilder = documentBuilderFactory.newDocumentBuilder();
             Document doc = documentBuilder.parse(new InputSource(new StringReader(xml)));
             Element root = doc.getDocumentElement();
 
