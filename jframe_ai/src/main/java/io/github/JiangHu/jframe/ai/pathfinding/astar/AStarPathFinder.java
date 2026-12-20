@@ -183,8 +183,10 @@ public class AStarPathFinder implements PathfindingStrategy {
                     bestNode = current;
                 }
 
-                // 到达判定（水平距离）
-                if (current.equals(goal) || current.horizontalDistanceSquared(goal) <= reachSq) {
+                // 到达判定（水平距离 + 垂直容差，避免上下楼层误判为已到达）
+                if (current.equals(goal)
+                        || (current.horizontalDistanceSquared(goal) <= reachSq
+                                && Math.abs(current.y - goal.y) <= opts.getGoalReachRadius())) {
                     return PathResult.success(reconstruct(current), current.gCost, expanded, level);
                 }
 
@@ -261,19 +263,22 @@ public class AStarPathFinder implements PathfindingStrategy {
             if (opts.isAllowJump() && isSolid(nx, cur.y, nz)) {
                 int jy = cur.y + 1;
                 // 起跳点头部需有空间，落点需可站立
-                if (isPassable(cur.x, jy, cur.z) && isWalkable(nx, jy, nz)) {
+                if (hasVerticalClearance(cur.x, jy, cur.z) && isWalkable(nx, jy, nz)) {
                     return new AStarNode(nx, jy, nz);
                 }
             }
 
             // 3. 安全下落（脚下无支撑时逐层下探）
+            if (!hasVerticalClearance(nx, cur.y, nz)) {
+                return null;
+            }
             for (int drop = 1; drop <= opts.getMaxDropHeight(); drop++) {
                 int ly = cur.y - drop;
                 if (ly < MIN_Y) {
                     break;
                 }
                 // 该层被固体阻挡，无法继续下落
-                if (!isPassable(nx, ly, nz)) {
+                if (!isPassable(nx, ly, nz) || isDangerous(nx, ly, nz)) {
                     break;
                 }
                 // 该层可穿过，检查其下方是否有支撑 → 形成落脚点
@@ -297,20 +302,24 @@ public class AStarPathFinder implements PathfindingStrategy {
          * 条件：脚部及头部空间可穿过、非危险方块，且脚下为固体支撑。
          */
         private boolean isWalkable(int x, int y, int z) {
-            if (y < MIN_Y || y > MAX_Y) {
+            return hasVerticalClearance(x, y, z) && isSolid(x, y - 1, z);
+        }
+
+        /**
+         * 判断实体脚部位于 (x, baseY, z) 时，其身高占据的全部竖直格是否均可穿过且非危险方块。
+         */
+        private boolean hasVerticalClearance(int x, int baseY, int z) {
+            int height = opts.getEntityHeight();
+            if (baseY < MIN_Y || baseY + height - 1 > MAX_Y) {
                 return false;
             }
-            if (!isPassable(x, y, z) || isDangerous(x, y, z)) {
-                return false;
-            }
-            // 头部空间（entityHeight 包含脚部格，故额外检查 height-1 格）
-            for (int h = 1; h < opts.getEntityHeight(); h++) {
-                if (!isPassable(x, y + h, z) || isDangerous(x, y + h, z)) {
+            for (int h = 0; h < height; h++) {
+                int y = baseY + h;
+                if (!isPassable(x, y, z) || isDangerous(x, y, z)) {
                     return false;
                 }
             }
-            // 脚下支撑
-            return isSolid(x, y - 1, z);
+            return true;
         }
 
         /**
