@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -158,8 +159,9 @@ public class CommandRegistry {
      * @return 执行结果（成功/失败 + 消息）
      */
     public CommandRoute.InvokeResult dispatch(CommandSender sender, String rootCommand, String[] args) {
-        // ① 别名解析
-        String canonicalRoot = aliasToRoot.getOrDefault(rootCommand, rootCommand);
+       // ① 别名解析（统一小写归一化，对齐 Nukkit 命令名大小写不敏感规范）
+        String normalizedRoot = rootCommand == null ? "" : rootCommand.trim().toLowerCase(Locale.ROOT);
+        String canonicalRoot = aliasToRoot.getOrDefault(normalizedRoot, normalizedRoot);
 
         // ② 解析参数
         ArgumentResolver.ParsedArgs parsed = ArgumentResolver.parseArgs(args);
@@ -302,12 +304,13 @@ public class CommandRegistry {
      */
     private void registerAliases(String root, String[] aliases) {
         if (aliases == null) return;
-        List<String> list = rootAliases.computeIfAbsent(root, k -> new CopyOnWriteArrayList<>());
+       String canonicalRoot = root.toLowerCase(Locale.ROOT);
+        List<String> list = rootAliases.computeIfAbsent(canonicalRoot, k -> new CopyOnWriteArrayList<>());
         for (String alias : aliases) {
             if (alias == null || alias.isBlank()) continue;
-            String a = alias.trim();
+            String a = alias.trim().toLowerCase(Locale.ROOT);
             if (!list.contains(a)) list.add(a);
-            aliasToRoot.putIfAbsent(a, root);
+            aliasToRoot.putIfAbsent(a, canonicalRoot);
         }
     }
 
