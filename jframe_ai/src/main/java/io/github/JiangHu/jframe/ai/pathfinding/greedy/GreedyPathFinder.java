@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 贪心局部步进寻路器（{@link PathfindingStrategy} 插槽的实现之一）。
@@ -61,6 +62,7 @@ public class GreedyPathFinder implements PathfindingStrategy {
 
     /** 外部取消标志（volatile 保证跨线程可见性） */
     private volatile boolean cancelled = false;
+    private final AtomicLong cancelEpoch = new AtomicLong(0);
 
     /** 用于迷你 A* 可达性验证（无状态，可安全持有） */
     private final AStarPathFinder miniAStar = new AStarPathFinder();
@@ -92,8 +94,6 @@ public class GreedyPathFinder implements PathfindingStrategy {
         GreedyOptions opts = (config instanceof GreedyOptions)
                 ? (GreedyOptions) config
                 : new GreedyOptions();
-        // 每次寻路重置取消标志
-        cancelled = false;
         return new GreedySearch(level, opts, this).run(
                 AStarNode.fromVector(start), AStarNode.fromVector(target));
     }
@@ -106,6 +106,7 @@ public class GreedyPathFinder implements PathfindingStrategy {
      */
     public void cancel() {
         cancelled = true;
+        cancelEpoch.incrementAndGet();
     }
 
     /** 供内部类检查取消状态 */
@@ -125,6 +126,7 @@ public class GreedyPathFinder implements PathfindingStrategy {
         private final Level level;
         private final GreedyOptions opts;
         private final GreedyPathFinder outer;
+        private final long startCancelEpoch;
 
         // 寻路状态
         private final List<AStarNode> path = new ArrayList<>();
@@ -140,6 +142,7 @@ public class GreedyPathFinder implements PathfindingStrategy {
             this.level = level;
             this.opts = opts;
             this.outer = outer;
+            this.startCancelEpoch = outer.cancelEpoch.get();
             this.visitHistory = new VisitHistory(opts.getVisitHistorySize());
         }
 
@@ -153,25 +156,28 @@ public class GreedyPathFinder implements PathfindingStrategy {
             double startDist = horizontalDistance(current, target);
             double lastRecordedDist = startDist;
             int step = 0;
+            int totalIterations = 0;
+            int maxTotalIterations = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, opts.getMaxSteps()) * 4L);
 
-            while (step < opts.getMaxSteps()) {
+            while (step < opts.getMaxSteps() && totalIterations < maxTotalIterations) {
                 step++;
+                totalIterations++;
 
                 // 外部取消检查
-                if (outer.isCancelled()) {
-                    return PathResult.cancelled(path, step, level);
+                if (outer.cancelEpoch.get() != startCancelEpoch) {
+                    return PathResult.cancelled(path, totalIterations, level);
                 }
 
                 double currentDist = horizontalDistance(current, target);
 
                 // 到达检查
                 if (currentDist <= opts.getReachRadius()) {
-                    return PathResult.success(path, path.size(), step, level);
+                    return PathResult.success(path, path.size(), totalIterations, level);
                 }
 
                 // 目标远离熔断
                 if (currentDist - startDist > opts.getMaxDrift()) {
-                    return PathResult.partial(path, path.size(), step, level);
+                    return PathResult.partial(path, path.size(), totalIterations, level);
                 }
 
                 // 步数刷新：取得显著进展
@@ -216,7 +222,7 @@ public class GreedyPathFinder implements PathfindingStrategy {
                     // 无法前进：如果阶段②也失败了，说明区域穷尽
                     if (stallCount1 >= opts.getStallThreshold1() && samplingState != null
                             && samplingState.isExhausted()) {
-                        return PathResult.failed(PathResult.Status.NO_PATH, step, level);
+                        return PathResult.failed(PathResult.Status.NO_PATH, totalIterations, level);
                     }
                     stallCount1++;
                     continue;
@@ -231,11 +237,11 @@ public class GreedyPathFinder implements PathfindingStrategy {
 
                 current = next;
                 path.add(current);
-                visitHistory.record(current.x, current.y, current.z, step);
+                visitHistory.record(current.x, current.y, current.z, totalIterations);
             }
 
             // 步数上限
-            return PathResult.partial(path, path.size(), step, level);
+            return PathResult.partial(path, path.size(), totalIterations, level);
         }
 
         // ===== 阶段①：快速贪心 =====

@@ -82,7 +82,12 @@
            escapeHtml(s) + "</span>";
   }
   function escapeHtml(s) {
-    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
   function fmtTime(t) {
     var d = new Date(t), p = function (n, w) { return String(n).padStart(w || 2, "0"); };
@@ -95,7 +100,7 @@
       : "";
     return '<div class="row"><span class="t">' + fmtTime(e.time) + "</span>" +
            tag(e.server, "srv") + tag(e.source, "src") +
-           '<span class="lv-' + e.level + '">[' + e.level + "]</span>" +
+            '<span class="lv-' + escapeHtml(e.level) + '">[' + escapeHtml(e.level) + "]</span>" +
            '<span class="msg">' + escapeHtml(e.message) + "</span>" + stack + "</div>";
   }
 
@@ -134,13 +139,21 @@
   function api(path) {
     return path + (path.indexOf("?") < 0 ? "?" : "&") + (token ? "token=" + encodeURIComponent(token) + "&" : "") + "r=" + Date.now();
   }
-
+  function appendOption(selectEl, value, text) {
+    var opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = text;
+    selectEl.appendChild(opt);
+  }
+  
   function refreshServers() {
     fetch(api("/api/servers")).then(function (r) { return r.json(); }).then(function (list) {
       var cur = serverSel.value;
-      serverSel.innerHTML = '<option value="all">全部子服</option>' + list.map(function (s) {
-        return '<option value="' + escapeHtml(s.server) + '">' + escapeHtml(s.server) + " (" + s.entries + ")</option>";
-      }).join("");
+     serverSel.textContent = "";
+      appendOption(serverSel, "all", "全部子服");
+      list.forEach(function (s) {
+        appendOption(serverSel, s.server, s.server + " (" + s.entries + ")");
+        });
       serverSel.value = cur && (cur === "all" || list.some(function (s) { return s.server === cur; })) ? cur : "all";
       refreshSources();
     }).catch(function () {});
@@ -154,9 +167,11 @@
         var set = {};
         list.forEach(function (s) { if (srv === "all" || s.server === srv) set[s.source] = true; });
         var names = Object.keys(set).sort();
-        sourceSel.innerHTML = '<option value="">全部来源</option>' + names.map(function (n) {
-          return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + "</option>";
-        }).join("");
+       sourceSel.textContent = "";
+        appendOption(sourceSel, "", "全部来源");
+        names.forEach(function (n) {
+        appendOption(sourceSel, n, n);
+        });  
         sourceSel.value = names.indexOf(cur) >= 0 ? cur : "";
       }).catch(function () {});
   }
